@@ -30,6 +30,7 @@ common-dismiss = Dismiss
 language-label = Interface language
 language-system = Follow system
 language-english = English
+language-italian = Italiano
 language-chinese = 简体中文
 language-description = Changes JellyPilot's interface only, not media metadata, audio, subtitles, or MPV. Untranslated text appears in English.
 language-save-failed = Could not save interface language. The previous language is still selected.

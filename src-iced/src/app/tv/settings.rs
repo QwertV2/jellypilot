@@ -590,8 +590,9 @@ fn passthrough_supported(state: &State) -> bool {
 fn language_label(state: &State, language: LanguagePreference) -> String {
   match language {
     LanguagePreference::System => state.t("settings-system"),
-    LanguagePreference::Fixed(UiLanguage::English) => "English".to_owned(),
-    LanguagePreference::Fixed(UiLanguage::SimplifiedChinese) => "简体中文".to_owned(),
+    LanguagePreference::Fixed(UiLanguage::English) => state.t("language-english"),
+    LanguagePreference::Fixed(UiLanguage::Italian) => state.t("language-italian"),
+    LanguagePreference::Fixed(UiLanguage::SimplifiedChinese) => state.t("language-chinese"),
   }
 }
 fn subtitle_label(state: &State, code: &str) -> String {
@@ -1038,6 +1039,7 @@ fn selector(state: &State, setting: Setting) -> Selector {
       [
         LanguagePreference::System,
         LanguagePreference::Fixed(UiLanguage::English),
+        LanguagePreference::Fixed(UiLanguage::Italian),
         LanguagePreference::Fixed(UiLanguage::SimplifiedChinese),
       ]
       .into_iter()
@@ -1755,6 +1757,36 @@ mod tests {
         session: state.kernel.request_gate.current_session(),
       },
     );
+  }
+
+  #[test]
+  fn remote_can_select_italian_and_relocalize_tv_settings() {
+    let mut state = state("italian-language");
+    state.kernel.locale = crate::i18n::Localizer::new(UiLanguage::English);
+    let italian = LanguagePreference::Fixed(UiLanguage::Italian);
+    let _ = update(
+      &mut state,
+      Message::Activate {
+        row: 0,
+        action: Action::Choose(Setting::Language),
+      },
+    );
+    let selector = state.tv.settings.selector.as_ref().unwrap();
+    let index = selector
+      .choices
+      .iter()
+      .position(|choice| choice.change == Change::Language(italian))
+      .expect("Italian is available in the TV language selector");
+    assert_eq!(selector.choices[index].label, "Italiano");
+    while state.tv.settings.selector.as_ref().unwrap().cursor != index {
+      let cursor = state.tv.settings.selector.as_ref().unwrap().cursor;
+      let direction = if cursor < index { Input::Down } else { Input::Up };
+      let _ = input(&mut state, direction);
+    }
+    let _ = input(&mut state, Input::Confirm);
+    apply_pending(&mut state);
+    assert_eq!(state.kernel.settings.snapshot().ui_language(), italian);
+    assert_eq!(state.t("tv-settings-title"), "Impostazioni");
   }
 
   #[test]

@@ -10,6 +10,7 @@ use fluent_templates::{langid, static_loader, LanguageIdentifier};
 use jellypilot_core::locale::{resolve_language, LanguagePreference, UiLanguage};
 
 static ENGLISH: LanguageIdentifier = langid!("en-US");
+static ITALIAN: LanguageIdentifier = langid!("it-IT");
 static CHINESE: LanguageIdentifier = langid!("zh-CN");
 
 static_loader! {
@@ -73,6 +74,7 @@ impl Localizer {
   fn identifier(self) -> &'static LanguageIdentifier {
     match self.language {
       UiLanguage::English => &ENGLISH,
+      UiLanguage::Italian => &ITALIAN,
       UiLanguage::SimplifiedChinese => &CHINESE,
     }
   }
@@ -235,6 +237,11 @@ mod tests {
   fn shipped_messages_preserve_argument_contracts_and_core_chinese_coverage() {
     let english = messages("en-US");
     let chinese = messages("zh-CN");
+    let italian = messages("it-IT");
+    assert_eq!(
+      english, italian,
+      "Italian must cover every base message and its arguments"
+    );
     let untranslated: Vec<_> = english
       .keys()
       .filter(|id| !chinese.contains_key(*id))
@@ -282,6 +289,9 @@ mod tests {
         let base = MESSAGES
           .lookup_single_language(&ENGLISH, id, Some(&args))
           .unwrap_or_else(|error| panic!("{ENGLISH}/{id}: {error}"));
+        MESSAGES
+          .lookup_single_language(&ITALIAN, id, Some(&args))
+          .unwrap_or_else(|error| panic!("{ITALIAN}/{id}: {error}"));
         if chinese.contains_key(id) {
           MESSAGES
             .lookup_single_language(&CHINESE, id, Some(&args))

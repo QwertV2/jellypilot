@@ -8,6 +8,7 @@ use icu_locale_core::Locale;
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum UiLanguage {
     English,
+    Italian,
     SimplifiedChinese,
 }
 
@@ -15,6 +16,7 @@ impl UiLanguage {
     pub const fn tag(self) -> &'static str {
         match self {
             Self::English => "en-US",
+            Self::Italian => "it-IT",
             Self::SimplifiedChinese => "zh-CN",
         }
     }
@@ -50,6 +52,7 @@ impl<'de> serde::Deserialize<'de> for LanguagePreference {
         let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         Ok(match value.as_str() {
             Some("en-US") => Self::Fixed(UiLanguage::English),
+            Some("it-IT") => Self::Fixed(UiLanguage::Italian),
             Some("zh-CN") => Self::Fixed(UiLanguage::SimplifiedChinese),
             _ => Self::System,
         })
@@ -95,6 +98,7 @@ fn match_system_language(candidate: &str) -> Option<UiLanguage> {
     let locale = Locale::try_from_str(&tag).ok()?;
     match locale.id.language.as_str() {
         "en" => Some(UiLanguage::English),
+        "it" => Some(UiLanguage::Italian),
         "zh" => match locale.id.script.as_ref().map(|script| script.as_str()) {
             Some("Hans") => Some(UiLanguage::SimplifiedChinese),
             Some(_) => None,
@@ -110,6 +114,32 @@ fn match_system_language(candidate: &str) -> Option<UiLanguage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_italian_regional_and_posix_candidates() {
+        for tag in ["it", "it-IT", "it-CH", "it_IT.UTF-8"] {
+            assert_eq!(
+                resolve_language(LanguagePreference::System, ["fr-FR", tag, "en-US"]),
+                UiLanguage::Italian
+            );
+        }
+        assert_eq!(
+            resolve_language(LanguagePreference::Fixed(UiLanguage::Italian), ["en-US"]),
+            UiLanguage::Italian
+        );
+    }
+
+    #[cfg(feature = "portable")]
+    #[test]
+    fn italian_preference_survives_serialization() {
+        let preference = LanguagePreference::Fixed(UiLanguage::Italian);
+        let encoded = serde_json::to_string(&preference).unwrap();
+        assert_eq!(encoded, r#""it-IT""#);
+        assert_eq!(
+            serde_json::from_str::<LanguagePreference>(&encoded).unwrap(),
+            preference
+        );
+    }
 
     #[test]
     fn explicit_script_overrides_conflicting_region() {

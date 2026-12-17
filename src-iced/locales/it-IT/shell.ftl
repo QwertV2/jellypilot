@@ -1,0 +1,12 @@
+shell-personal-lists = Liste personali
+shell-libraries = Raccolte
+shell-libraries-unavailable = Raccolte non disponibili
+shell-search-placeholder = Cerca film e serie…
+shell-clear-search = Cancella ricerca
+shell-refreshing = Aggiornamento…
+shell-refresh-failed = Aggiornamento non riuscito
+shell-control-mode = Modalità di controllo
+shell-library-refresh-failed = Impossibile aggiornare le raccolte: { $details }
+shell-library-unavailable = La raccolta selezionata è cambiata o non è più accessibile. Sei tornato alla home.
+shell-account-change-lists = Attendi che il cambio di account sia terminato prima di modificare le liste personali.
+shell-account-change-item = Attendi che il cambio di account sia terminato prima di aggiornare questo contenuto.

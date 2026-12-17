@@ -800,6 +800,10 @@ fn language_row(state: &State) -> Element<'_, Message> {
       LanguagePreference::Fixed(UiLanguage::English),
     ),
     (
+      "language-italian",
+      LanguagePreference::Fixed(UiLanguage::Italian),
+    ),
+    (
       "language-chinese",
       LanguagePreference::Fixed(UiLanguage::SimplifiedChinese),
     ),

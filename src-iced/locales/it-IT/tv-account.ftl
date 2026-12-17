@@ -1,0 +1,15 @@
+tv-account-password-optional = Password (facoltativa)
+tv-account-enter = Seleziona per inserire
+tv-account-show-password = Mostra password
+tv-account-hide-password = Nascondi password
+tv-account-desktop = Torna al desktop
+tv-account-watchlist-delete = La lista da vedere locale verrà eliminata.
+tv-account-watchlist-keep = La lista da vedere locale verrà mantenuta.
+tv-entry-shift = Maiusc
+tv-entry-space = Spazio
+tv-entry-delete = Cancella
+tv-entry-keyboard = Tastiera
+tv-entry-help = Usa la tastiera a schermo con il telecomando, oppure scegli «Tastiera» per usare una tastiera fisica o un metodo di immissione. «Indietro» chiude senza inviare.
+tv-search-title = Cerca nella raccolta
+tv-search-placeholder = Titolo del film o della serie
+tv-search-submit = Cerca

@@ -30,6 +30,7 @@ common-dismiss = 关闭提示
 language-label = 界面语言
 language-system = 跟随系统
 language-english = English
+language-italian = Italiano
 language-chinese = 简体中文
 language-description = 仅更改 JellyPilot 的界面语言，不影响媒体元数据、音轨、字幕或 MPV。未翻译的内容将显示为英文。
 language-save-failed = 无法保存界面语言，已保留原先选择的语言。

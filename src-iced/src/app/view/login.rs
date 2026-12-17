@@ -422,6 +422,10 @@ fn language_selector(state: &State) -> Element<'_, Message> {
       "language-english",
     ),
     (
+      LanguagePreference::Fixed(UiLanguage::Italian),
+      "language-italian",
+    ),
+    (
       LanguagePreference::Fixed(UiLanguage::SimplifiedChinese),
       "language-chinese",
     ),
