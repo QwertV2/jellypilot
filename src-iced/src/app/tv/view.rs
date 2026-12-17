@@ -13,7 +13,6 @@ use jellypilot_media_server::VideoLibraryItem;
 use jellypilot_ui::fonts::{DISPLAY_FONT, HEADING_FONT};
 use jellypilot_ui::icons::{icon_with_color, Icon, IconSize};
 use jellypilot_ui::tv as style;
-use jellypilot_ui::widgets::artwork_grid::{artwork_grid_with_overflow, ArtworkGridViewport};
 use jellypilot_ui::widgets::ellipsis_text::ellipsis_text;
 use jellypilot_ui::widgets::inert::inert;
 use jellypilot_ui::widgets::{motion, tv_focus};
@@ -24,7 +23,7 @@ use crate::app::artwork::{ArtworkSurface, ImageCollection, ImageSpec};
 use crate::app::home::ArtworkPlacement;
 use crate::app::state::Destination;
 use crate::app::view::image_observer::{
-  observe_grid_viewport, observe_image, observe_images, ImageAxis,
+  observe_image, observe_images, ImageAxis,
 };
 use crate::i18n::media::{card_subtitle, detail_metadata, hero_metadata, show_detail_metadata};
 
@@ -348,7 +347,7 @@ pub(super) fn action<'a>(
     _ => iced::Length::Fit,
   };
   container(
-    mouse_area(tv_focus::focus(focused, move |progress| {
+    hover_action(focused, focus, move |progress| {
       let color = if enabled || focused {
         style::foreground(style::PALETTE, progress, selected)
       } else {
@@ -403,11 +402,28 @@ pub(super) fn action<'a>(
       .style(style::button_progress(style::PALETTE, progress, selected))
       .on_press_maybe(enabled.then_some(AppMessage::Tv(Message::Activate(focus))))
       .boxed()
-    }))
-    .on_enter(AppMessage::Tv(Message::Focus(focus)))
-    .boxed(),
+    }),
   )
   .id(navigation::focus_id(focus))
+}
+
+fn hover_action<'a>(
+  focused: bool,
+  focus: Focus,
+  build: impl Fn(f32) -> Element<'a, AppMessage> + 'a,
+) -> Element<'a, AppMessage> {
+  let widget = tv_focus::focus(focused, build);
+  if matches!(
+    focus,
+    Focus::Season(_) | Focus::DetailEpisodesMore | Focus::Lists(super::lists::Focus::Card(_))
+  ) {
+    // These controls move under the pointer when the carousel scrolls.
+    widget.boxed()
+  } else {
+    mouse_area(widget)
+      .on_enter(AppMessage::Tv(Message::Focus(focus)))
+      .boxed()
+  }
 }
 
 pub(super) fn clock(scale: f32) -> Element<'static, AppMessage> {
@@ -559,7 +575,7 @@ pub(super) fn media_card<'a>(
   let focused = state.tv.focus == focus && super::browse_focus_visible(state);
   let axis = if matches!(
     focus,
-    Focus::Shelf { .. } | Focus::Episode(_) | Focus::Lists(_)
+    Focus::Shelf { .. } | Focus::Grid(_) | Focus::Episode(_) | Focus::Lists(_)
   ) {
     ImageAxis::Horizontal
   } else {
@@ -626,9 +642,9 @@ pub(super) fn media_card<'a>(
   ]
   .spacing(8.0 * scale)
   .width(width);
-  mouse_area(container(content).id(navigation::focus_id(focus)))
-    .on_enter(AppMessage::Tv(Message::Focus(focus)))
-    .boxed()
+  // Scrolling can move a card under a stationary mouse pointer. Keep
+  // remote focus until a navigation action or an explicit mouse click.
+  container(content).id(navigation::focus_id(focus)).boxed()
 }
 
 fn home(state: &State, scale: f32) -> Element<'_, AppMessage> {
@@ -932,73 +948,49 @@ fn library(state: &State, scale: f32) -> Element<'_, AppMessage> {
       load_more_failure,
       ..
     } => {
-      let metrics = navigation::metrics(state);
-      let viewport = ArtworkGridViewport {
-        offset_y: state.tv.offset - navigation::browse_header_height(state),
-        height: navigation::viewport_height(state),
-      };
-      let grid = artwork_grid_with_overflow(
-        *total_record_count as usize,
-        metrics,
-        viewport,
-        style::GAP * scale,
-        iced::Padding {
-          top: style::POSTER_CLEARANCE * scale,
-          left: 8.0 * scale,
-          right: 8.0 * scale,
-          bottom: 0.0,
-        },
-        move |index| {
-          let focus = Focus::Grid(index as u32);
-          match navigation::grid_item(state, index as u32) {
+      let metrics = navigation::poster_metrics(state);
+      let range = navigation::poster_display_range(state);
+      let browse = super::browse_currency(state);
+      let row = move || {
+        let pitch = metrics.row_height;
+        let mut cards = Row::<Element<'_, AppMessage>>::new()
+          .push((space().width(range.start as f32 * pitch)).boxed());
+        for index in range.clone() {
+          let focus = Focus::Grid(index);
+          let content = match navigation::grid_item(state, index) {
             Some(item) => {
               let spec = item.artwork_image_id.as_ref().map(|image_id| ImageSpec {
-                key: item.id.clone(),
-                image_id: image_id.clone(),
-                size_class: ArtworkSizeClass::Card,
-                derived: DerivedArtwork::default(),
+                key: item.id.clone(), image_id: image_id.clone(),
+                size_class: ArtworkSizeClass::Card, derived: DerivedArtwork::default(),
               });
-              media_card(
-                state,
-                item,
-                focus,
-                (&full.browse.artwork, ArtworkSurface::Browse),
-                spec,
-                (metrics.cell_width, false),
-                scale,
-              )
+              media_card(state, item, focus, (&full.browse.artwork, ArtworkSurface::Browse),
+                spec, (metrics.cell_width, false), scale)
             }
             None => tv_focus::focus(
               state.tv.focus == focus && super::browse_focus_visible(state),
               move |progress| {
-                button(
-                  container(
-                    text(state.t(if load_more_failure.is_some() {
-                      "tv-load-failed"
-                    } else {
-                      "tv-loading"
-                    }))
-                    .size(style::BODY * scale)
-                    .line_height(iced::Pixels(32.0 * scale)),
-                  )
-                  .center_x(Fill)
-                  .center_y(Fill)
-                  .width(metrics.cell_width)
-                  .height(metrics.cell_height),
-                )
-                .style(style::button_progress(style::PALETTE, progress, false))
-                .on_press(AppMessage::Tv(Message::Activate(Focus::Retry)))
-                .boxed()
+                button(container(text(state.t(if load_more_failure.is_some() {
+                  "tv-load-failed"
+                } else {
+                  "tv-loading"
+                })).size(style::BODY * scale).line_height(iced::Pixels(32.0 * scale)))
+                  .center_x(Fill).center_y(Fill)
+                  .width(metrics.cell_width).height(metrics.cell_height))
+                  .style(style::button_progress(style::PALETTE, progress, false))
+                  .on_press(AppMessage::Tv(Message::Activate(Focus::Retry)))
+                  .boxed()
               },
-            )
-            .boxed(),
-          }
-        },
-      );
-      observe_grid_viewport(
-        grid,
-        full.browse.artwork.epoch(),
-        full.browse.viewport_revision(),
+            ).boxed(),
+          };
+          cards = cards.push((container(content).width(pitch)).boxed());
+        }
+        cards
+          .push((space().width(total_record_count.saturating_sub(range.end) as f32 * pitch)).boxed())
+          .boxed()
+      };
+      horizontal_shelf(
+        state, navigation::poster_scroll_id(state), metrics.cell_height, row,
+        move |offset| AppMessage::Tv(Message::BrowsePostersScrolled { offset, browse }),
       )
     }
     LibraryBrowseView::Empty => status(state, state.t("browse-empty-library"), scale),
@@ -1504,7 +1496,7 @@ pub(super) mod tests {
   }
 
   #[tokio::test]
-  async fn tv_posters_fit_five_column_cells_and_shell_at_1080p_and_720p() {
+  async fn tv_posters_fit_carousel_slots_and_shell_at_1080p_and_720p() {
     let renderer = iced::Renderer::new(
       renderer::Settings {
         font: iced::Font::DEFAULT,
@@ -1530,7 +1522,7 @@ pub(super) mod tests {
       iced::Size::new(1280.0, 720.0),
     ] {
       state.shell.window_size = bounds;
-      let metrics = navigation::metrics(&state);
+      let metrics = navigation::poster_metrics(&state);
       let scale = style::scale(bounds.width);
       let collection = &state.full.as_ref().expect("full").browse.artwork;
       let mut cell = media_card(
@@ -1555,7 +1547,7 @@ pub(super) mod tests {
       );
       assert!(
         (node.size().height - metrics.cell_height).abs() < 0.5,
-        "poster/copy exceeds the row pitch at {bounds:?}: {:?} versus {metrics:?}",
+        "poster/copy exceeds the carousel height at {bounds:?}: {:?} versus {metrics:?}",
         node.size()
       );
       assert!(node.size().width <= metrics.cell_width + 0.1);
@@ -1597,7 +1589,7 @@ pub(super) mod tests {
     let media = item("focused");
     for bounds in [Size::new(1920.0, 1080.0), Size::new(1280.0, 720.0)] {
       state.shell.window_size = bounds;
-      let metrics = navigation::metrics(&state);
+      let metrics = navigation::poster_metrics(&state);
       let scale = style::scale(bounds.width);
       let collection = &state.full.as_ref().expect("full").browse.artwork;
       let mut cell = motion::scope(

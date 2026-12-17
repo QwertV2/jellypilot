@@ -3,7 +3,9 @@ use iced::Task;
 use jellypilot_core::browse_model::LibraryBrowseView;
 use jellypilot_core::browse_window::visible_display_range;
 use jellypilot_core::detail::DetailContent;
-use jellypilot_core::tv_navigation::{grid_move, reveal_offset, GridMove, Input};
+use jellypilot_core::tv_navigation::{
+  poster_strip_move, poster_strip_offset, reveal_offset, GridMove, Input,
+};
 use jellypilot_core::LoadState;
 use jellypilot_media_server::{
   VideoLibraryItem, VideoLibraryPlayedFilter, VideoLibraryShortcut, VideoLibrarySort,
@@ -498,7 +500,7 @@ pub(super) fn input(state: &mut State, input: Input) -> Task<AppMessage> {
         item: item.min(shelf_len(state, row).saturating_sub(1)),
       })
       .unwrap_or(Focus::HeroPlay),
-    (Focus::Grid(index), direction) => match grid_move(index, total(state), direction) {
+    (Focus::Grid(index), direction) => match poster_strip_move(index, total(state), direction) {
       GridMove::Item(index) => Focus::Grid(index),
       GridMove::Rail => Focus::Rail(0),
       GridMove::Header => Focus::Header(0),
@@ -533,17 +535,43 @@ pub(super) fn input(state: &mut State, input: Input) -> Task<AppMessage> {
   reveal(state)
 }
 
-pub(super) fn metrics(state: &State) -> ArtworkGridMetrics {
+pub(super) fn poster_metrics(state: &State) -> ArtworkGridMetrics {
   let scale = style::scale(state.shell.window_size.width);
   let available =
     state.shell.window_size.width - (style::RAIL + style::CONTENT_INSET + style::SAFE_X) * scale;
   let width = ((available - style::GAP * scale * 4.0) / 5.0).max(1.0);
   ArtworkGridMetrics {
-    columns: 5,
+    columns: 1,
     cell_width: width,
     cell_height: width * 1.5 + 108.0 * scale,
-    row_height: width * 1.5 + 132.0 * scale,
+    // The browse paging model is axis-independent here: one item per slot.
+    row_height: width + style::GAP * scale,
   }
+}
+
+pub(super) fn poster_scroll_id(state: &State) -> iced::widget::Id {
+  let id = super::browse_currency(state).map_or_else(
+    || "tv-browse-posters".to_owned(),
+    |(session, revision)| format!("tv-browse-posters-{session}-{revision}"),
+  );
+  iced::widget::Id::from(id)
+}
+
+pub(super) fn poster_width(state: &State) -> f32 {
+  super::view::content_width(state, style::scale(state.shell.window_size.width))
+}
+
+pub(super) fn poster_offset(state: &State) -> f32 {
+  let id = poster_scroll_id(state);
+  let offset = state.tv.horizontal.iter().find_map(|(key, x)| (key == &id).then_some(*x));
+  let limit = (total(state) as f32 * poster_metrics(state).row_height - poster_width(state)).max(0.0);
+  offset.unwrap_or_default().clamp(0.0, limit)
+}
+
+pub(super) fn poster_display_range(state: &State) -> std::ops::Range<u32> {
+  visible_display_range(
+    poster_offset(state), poster_width(state), 1, poster_metrics(state).row_height, total(state),
+  )
 }
 
 pub(super) fn viewport_height(state: &State) -> f32 {
@@ -557,28 +585,18 @@ pub(super) fn sync_browse(state: &mut State) -> Task<AppMessage> {
   ) {
     return Task::none();
   }
-  let metrics = metrics(state);
+  let metrics = poster_metrics(state);
   let viewport = ArtworkGridViewport {
-    offset_y: state.tv.offset - browse_header_height(state),
-    height: viewport_height(state),
+    offset_y: poster_offset(state),
+    height: poster_width(state),
   };
-  let total = total(state);
+  let range = poster_display_range(state);
   if let Some(full) = state.full.as_mut() {
     full.browse.presentation_grid = Some(metrics);
-    full.browse.viewport.offset_y = state.tv.offset;
+    full.browse.viewport.offset_y = viewport.offset_y;
     full.browse.grid_viewport = Some(viewport);
-    if total > 0 {
-      return crate::app::browse::set_display_range(
-        &mut full.browse,
-        &mut state.kernel,
-        visible_display_range(
-          viewport.offset_y,
-          viewport.height,
-          5,
-          metrics.row_height,
-          total,
-        ),
-      );
+    if !range.is_empty() {
+      return crate::app::browse::set_display_range(&mut full.browse, &mut state.kernel, range);
     }
   }
   Task::none()
@@ -635,14 +653,14 @@ fn reveal(state: &mut State) -> Task<AppMessage> {
   let Focus::Grid(index) = state.tv.focus else {
     return reveal_measured(state);
   };
-  let metrics = metrics(state);
-  let top = browse_header_height(state) + (index / 5) as f32 * metrics.row_height;
-  state.tv.offset = reveal_offset(
-    top,
-    top + metrics.cell_height,
-    state.tv.offset,
-    viewport_height(state),
+  let metrics = poster_metrics(state);
+  let id = poster_scroll_id(state);
+  let offset = poster_strip_offset(
+    index, total(state), metrics.row_height, poster_width(state), poster_offset(state),
   );
+  super::remember_horizontal(state, id, offset);
+  let top = browse_header_height(state);
+  state.tv.offset = reveal_offset(top, top + metrics.cell_height, state.tv.offset, viewport_height(state));
   Task::batch([restore_scroll(state), sync_browse(state)])
 }
 
@@ -722,7 +740,7 @@ pub(super) fn reveal_measured(state: &State) -> Task<AppMessage> {
     scroll_id: iced::widget::Id,
     target: Option<iced::Rectangle>,
     viewport: Option<(iced::Rectangle, iced::Rectangle)>,
-    horizontal: Option<(iced::widget::Id, Option<(iced::Rectangle, iced::Rectangle)>)>,
+    horizontal: Option<(iced::widget::Id, Option<(iced::Rectangle, f32)>)>,
     offset: f32,
   }
   impl widget::Operation<AppMessage> for Reveal {
@@ -759,7 +777,7 @@ pub(super) fn reveal_measured(state: &State) -> Task<AppMessage> {
       id: Option<&widget::Id>,
       bounds: iced::Rectangle,
       content: iced::Size,
-      _translation: iced::Vector,
+      translation: iced::Vector,
       _state: &mut dyn widget::operation::Scrollable,
     ) {
       let content = iced::Rectangle::new(bounds.position(), content);
@@ -768,7 +786,7 @@ pub(super) fn reveal_measured(state: &State) -> Task<AppMessage> {
       }
       if let Some((horizontal_id, geometry)) = &mut self.horizontal {
         if id == Some(horizontal_id) {
-          *geometry = Some((bounds, content));
+          *geometry = Some((bounds, translation.x));
         }
       }
     }
@@ -779,9 +797,10 @@ pub(super) fn reveal_measured(state: &State) -> Task<AppMessage> {
       let top = target.y - content.y;
       let y = reveal_offset(top, top + target.height, self.offset, viewport.height);
       let horizontal = self.horizontal.as_ref().and_then(|(id, geometry)| {
-        let (viewport, content) = (*geometry)?;
-        let left = target.x - content.x;
-        let offset = (viewport.x - content.x).max(0.0);
+        let (viewport, offset) = (*geometry)?;
+        // Iced reports child bounds in the unscrolled layout coordinates.
+        // The current scroll lives in its translation, not in the bounds.
+        let left = target.x - viewport.x;
         Some((
           id.clone(),
           reveal_offset(left, left + target.width, offset, viewport.width),
@@ -938,6 +957,111 @@ mod tests {
       state.shell.window_size,
     );
     ui.into_cache()
+  }
+
+  #[tokio::test]
+  async fn library_and_search_remote_move_the_horizontal_viewport_past_the_fifth_poster() {
+    struct ScrollX {
+      id: iced::widget::Id,
+      offset: Option<f32>,
+    }
+    impl widget::Operation for ScrollX {
+      fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn widget::Operation)) {
+        visit(self);
+      }
+      fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        _content: iced::Size,
+        translation: iced::Vector,
+        _scrollable: &mut dyn widget::operation::Scrollable,
+      ) {
+        if id == Some(&self.id) {
+          self.offset = Some(translation.x);
+        }
+      }
+    }
+    let mut renderer = iced::Renderer::new(renderer::Settings::default(), Some("tiny-skia"))
+      .await.expect("headless renderer");
+    for destination in [
+      Destination::Library { library_id: "movies".into(), collection_type: "movies".into() },
+      Destination::Search("a title".into()),
+    ] {
+      let mut state = state(iced::Size::new(1920.0, 1080.0));
+      state.shell.destination = destination;
+      state.full.as_mut().expect("full").browse.view = LibraryBrowseView::Ready {
+        visible_items: Vec::new(), visible_start: 0,
+        mode: jellypilot_core::LibraryBrowseMode::Virtual,
+        total_record_count: 240, is_fetching_more: false, load_more_failure: None, retry_busy: false,
+      };
+      state.tv.focus = Focus::Grid(4);
+      let task = input(&mut state, Input::Right);
+      assert_eq!(state.tv.focus, Focus::Grid(5));
+      let cache = drive(&state, &mut renderer, Default::default(), task).await;
+      let mut ui = iced_runtime::UserInterface::build(
+        super::super::view::view(&state), state.shell.window_size, cache, &mut renderer,
+      );
+      drop(crate::app::test_support::redraw_ui(&mut ui, &mut renderer));
+      let mut scroll = ScrollX { id: poster_scroll_id(&state), offset: None };
+      ui.operate(&mut renderer, &mut scroll);
+      assert!(scroll.offset.expect("horizontal catalogue") > 0.0);
+      assert!(poster_display_range(&state).contains(&5));
+      assert!(poster_display_range(&state).len() < 30);
+    }
+  }
+
+  #[tokio::test]
+  async fn nearby_home_poster_keeps_existing_horizontal_scroll() {
+    let mut renderer = iced::Renderer::new(renderer::Settings::default(), Some("tiny-skia"))
+      .await
+      .expect("headless renderer");
+    let mut state = state(iced::Size::new(1280.0, 720.0));
+    state.full.as_mut().expect("full").home.data.rows[0].items = LoadState::Ready(
+      (0..12)
+        .map(|index| super::super::view::tests::item(&index.to_string()))
+        .collect(),
+    );
+    state.tv.focus = Focus::Shelf { row: 0, item: 7 };
+    let scale = style::scale(state.shell.window_size.width);
+    let offset = (7.0 * 344.0 - 100.0) * scale;
+    let shelf = shelf_id(0);
+    let cache = drive(
+      &state,
+      &mut renderer,
+      Default::default(),
+      operation::scrollable::scroll_to(
+        shelf.clone(),
+        AbsoluteOffset { x: offset, y: 0.0 },
+        iced::advanced::widget::operation::Animation::Instant,
+      ),
+    )
+    .await;
+    let mut ui = iced_runtime::UserInterface::build(
+      super::super::view::view(&state),
+      state.shell.window_size,
+      cache,
+      &mut renderer,
+    );
+    drop(crate::app::test_support::redraw_ui(&mut ui, &mut renderer));
+    let mut task = iced_runtime::task::into_stream(reveal_measured(&state)).unwrap();
+    let mut reveal = None;
+    while let Some(action) = task.next().await {
+      match action {
+        iced_runtime::Action::Widget(mut operation) => {
+          ui.operate(&renderer, operation.as_mut());
+          drop(operation.finish());
+        }
+        iced_runtime::Action::Output(AppMessage::Tv(super::super::Message::Revealed {
+          horizontal,
+          ..
+        })) => reveal = horizontal,
+        _ => panic!("unexpected measured reveal action"),
+      }
+    }
+    let (id, measured) = reveal.expect("expected the focused home poster to be measured");
+    assert_eq!(id, shelf);
+    assert!((measured - offset).abs() <= 0.5, "{measured} reset {offset}");
   }
 
   #[tokio::test]

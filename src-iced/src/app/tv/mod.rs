@@ -82,6 +82,7 @@ pub enum Message {
     horizontal: Option<(iced::widget::Id, f32)>,
   },
   HorizontalScrolled(iced::widget::Id, f32),
+  BrowsePostersScrolled { offset: f32, browse: Option<(u64, u64)> },
   OverviewMoved {
     destination: Destination,
     session: jellypilot_core::request_gate::SessionToken,
@@ -394,6 +395,16 @@ pub fn update(state: &mut State, message: Message) -> Task<AppMessage> {
       remember_horizontal(state, id, offset);
       Task::none()
     }
+    Message::BrowsePostersScrolled { offset, browse } => {
+      if !offset.is_finite() || !current_browse_currency(state, browse)
+        || !matches!(state.shell.destination, Destination::Library { .. } | Destination::Search(_))
+      {
+        return Task::none();
+      }
+      let id = navigation::poster_scroll_id(state);
+      remember_horizontal(state, id, offset.max(0.0));
+      navigation::sync_browse(state)
+    }
     Message::OverviewMoved {
       destination,
       session,
@@ -446,6 +457,7 @@ pub fn reconcile(state: &mut State) -> Task<AppMessage> {
     && state.tv.browse_currency != currency
   {
     state.tv.offset = 0.0;
+    state.tv.horizontal.clear();
     state.tv.focused_item = None;
     if matches!(state.tv.focus, Focus::Grid(_)) {
       state.tv.focus = Focus::Header(0);

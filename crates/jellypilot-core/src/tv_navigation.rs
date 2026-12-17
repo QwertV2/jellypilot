@@ -41,6 +41,34 @@ pub fn grid_move(index: u32, total: u32, input: Input) -> GridMove {
     }
 }
 
+/// Move through a complete horizontal catalog, not just its visible window.
+#[must_use]
+pub fn poster_strip_move(index: u32, total: u32, input: Input) -> GridMove {
+    if total == 0 {
+        return GridMove::Header;
+    }
+    let index = index.min(total - 1);
+    match input {
+        Input::Left if index == 0 => GridMove::Rail,
+        Input::Left => GridMove::Item(index - 1),
+        Input::Right => GridMove::Item(index.saturating_add(1).min(total - 1)),
+        Input::Up => GridMove::Header,
+        _ => GridMove::Item(index),
+    }
+}
+
+/// Reveal a poster in a one-dimensional strip without scrolling past either end.
+#[must_use]
+pub fn poster_strip_offset(index: u32, total: u32, pitch: f32, width: f32, offset: f32) -> f32 {
+    if total == 0 || !pitch.is_finite() || pitch <= 0.0 || !width.is_finite() || width <= 0.0 {
+        return 0.0;
+    }
+    let left = index.min(total - 1) as f32 * pitch;
+    let limit = (total as f32 * pitch - width).max(0.0);
+    let offset = if offset.is_finite() { offset.clamp(0.0, limit) } else { 0.0 };
+    reveal_offset(left, left + pitch, offset, width).min(limit)
+}
+
 /// Scroll just enough to expose the complete focused card, retaining the current offset otherwise.
 #[must_use]
 pub fn reveal_offset(top: f32, bottom: f32, offset: f32, viewport_height: f32) -> f32 {
@@ -66,6 +94,28 @@ mod tests {
         assert_eq!(grid_move(11, 12, Input::Down), GridMove::Item(11));
         assert_eq!(grid_move(2, 12, Input::Up), GridMove::Header);
         assert_eq!(grid_move(0, 0, Input::Down), GridMove::Header);
+    }
+
+    #[test]
+    fn strip_navigation_crosses_old_grid_boundaries_and_stops_at_the_real_end() {
+        assert_eq!(poster_strip_move(4, 240, Input::Right), GridMove::Item(5));
+        assert_eq!(poster_strip_move(5, 240, Input::Left), GridMove::Item(4));
+        assert_eq!(poster_strip_move(99, 240, Input::Right), GridMove::Item(100));
+        assert_eq!(poster_strip_move(239, 240, Input::Right), GridMove::Item(239));
+        assert_eq!(poster_strip_move(0, 240, Input::Left), GridMove::Rail);
+        assert_eq!(poster_strip_move(100, 240, Input::Up), GridMove::Header);
+        assert_eq!(poster_strip_move(100, 240, Input::Down), GridMove::Item(100));
+        assert_eq!(poster_strip_move(0, 0, Input::Right), GridMove::Header);
+    }
+
+    #[test]
+    fn strip_offset_keeps_the_focused_poster_visible_on_each_side() {
+        assert_eq!(poster_strip_offset(4, 20, 100.0, 500.0, 0.0), 0.0);
+        assert_eq!(poster_strip_offset(5, 20, 100.0, 500.0, 0.0), 100.0);
+        assert_eq!(poster_strip_offset(4, 20, 100.0, 500.0, 100.0), 100.0);
+        assert_eq!(poster_strip_offset(0, 20, 100.0, 500.0, 100.0), 0.0);
+        assert_eq!(poster_strip_offset(19, 20, 100.0, 500.0, 0.0), 1500.0);
+        assert_eq!(poster_strip_offset(3, 4, 100.0, 500.0, 100.0), 0.0);
     }
 
     #[test]
