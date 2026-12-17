@@ -308,7 +308,7 @@ jobs:
                 libfuse2t64 file \
                 libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev \
                 libswresample-dev libswscale-dev libass-dev libluajit-5.1-dev \
-                libvulkan-dev glslang-dev libshaderc-dev liblcms2-dev
+                libvulkan-dev glslang-dev libshaderc-dev liblcms2-dev libpulse-dev
               if ! command -v rustc >/dev/null; then
                 curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- \
                   -y --default-toolchain 1.100.0 --profile minimal --no-modify-path
@@ -465,7 +465,7 @@ jobs:
             docker.io/library/archlinux:base-devel \
             bash -lc '
               set -euo pipefail
-              pacman -Syu --noconfirm --needed git curl rust gtk3 mpv libxkbcommon wayland \
+              pacman -Syu --noconfirm --needed git curl rust gtk3 mpv libxkbcommon wayland libpulse \
                 meson ninja pkgconf binutils patchelf vulkan-headers vulkan-icd-loader ffmpeg \
                 glslang libass shaderc lcms2 luajit
               useradd --create-home builder

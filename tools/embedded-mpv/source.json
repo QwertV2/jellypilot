@@ -12,6 +12,9 @@
     "-Dlua=enabled",
     "-Dbuild-date=false"
   ],
+  "linuxMesonOptions": [
+    "-Dpulse=enabled"
+  ],
   "windowsMesonOptions": [
     "-Dd3d-hwaccel=enabled"
   ],

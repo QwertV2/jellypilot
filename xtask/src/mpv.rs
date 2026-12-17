@@ -184,10 +184,19 @@ pub fn build(source: Option<&Path>, environment: &BTreeMap<String, String>) -> R
   let mut options = strings(&pin, "mesonOptions")?;
   if cfg!(windows) {
     options.extend(strings(&pin, "windowsMesonOptions")?);
+  } else if cfg!(target_os = "linux") {
+    options.extend(strings(&pin, "linuxMesonOptions")?);
   }
   process::run(process::command("meson").arg("setup").arg(&build).arg(&checkout).args(&options).envs(environment))
     .with_context(|| format!("Meson configuration failed. See {}. Install missing development headers/libraries, including Vulkan headers; dependency downloads are disabled.", build.join("meson-logs/meson-log.txt").display()))?;
-  ensure!(fs::read_to_string(build.join("config.h"))?.lines().any(|line| line == "#define HAVE_VULKAN 1"), "Meson configured mpv without Vulkan despite -Dvulkan=enabled. Install both Vulkan development headers and loader; inspect meson-logs/meson-log.txt.");
+  let config = fs::read_to_string(build.join("config.h"))?;
+  ensure!(config.lines().any(|line| line == "#define HAVE_VULKAN 1"), "Meson configured mpv without Vulkan despite -Dvulkan=enabled. Install both Vulkan development headers and loader; inspect meson-logs/meson-log.txt.");
+  if cfg!(target_os = "linux") {
+    ensure!(
+      config.lines().any(|line| line == "#define HAVE_PULSE 1"),
+      "Meson configured Linux mpv without PulseAudio. Install the PulseAudio development package; PipeWire desktops use the pipewire-pulse service."
+    );
+  }
   process::run(
     process::command("meson")
       .args(["compile", "-C"])
